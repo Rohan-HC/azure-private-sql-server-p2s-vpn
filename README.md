@@ -1,26 +1,66 @@
-# Azure Private SQL Server Infrastructure with Point-to-Site VPN
+# Private SQL Server on Azure
 
-## Two independent labs
+How can a remote administrator reach SQL Server without giving its VM a public IP?
+These labs route a Windows client through a certificate-authenticated OpenVPN
+tunnel. SQL Server still authenticates the database session separately.
 
-This repository now includes a second, disposable private SQL lab with Key Vault private networking, VM managed identity, automated SQL configuration, and an Azure DevOps pipeline. Its Bicep stack is under [`bicep/`](bicep/), with [setup](docs/cicd-lab.md) and [validation and teardown](docs/cicd-lab-operations.md) runbooks. Its planned resource group is `rg-sqllab-cicd-dev`, VNet is `10.60.0.0/16`, and P2S pool is `172.17.0.0/24`. Deployment results will be recorded in [separate evidence](evidence/cicd-lab/README.md).
-
-The original, already validated lab described below remains under `infra/` and in `rg-sqllab-personal`. Its earlier evidence does not establish that the new lab has deployed.
-
-**A reproducible Azure infrastructure lab deploying SQL Server 2022 on a private Windows VM, accessible from a remote Windows laptop only through certificate-authenticated Point-to-Site VPN.**
-
-**Stack:** Microsoft Azure · Azure Bicep · Azure CLI · PowerShell · SQL Server 2022 · Windows Server 2022 · Azure VPN Gateway · SSMS
-
-**Status:** Core lab deployed and validated on 13 October 2026. Production-hardening opportunities are documented separately.
-
-Repository note: This repository contains the original Azure Bicep templates and PowerShell validation scripts. Private certificates, VPN client configurations and credentials are intentionally excluded.
-
-## Why this project?
-
-Publicly exposing a SQL Server VM to the internet is unnecessary for administrative access. This lab demonstrates a more restricted access pattern: deploy SQL Server **without a VM public IP**, route a certificate-authenticated remote client into an Azure VNet through a **Point-to-Site VPN**, and permit SQL Server's TCP port **1433** only from the VPN client address pool at the network and guest-firewall layers.
-
-All core Azure infrastructure was provisioned using **Bicep** rather than point-and-click resource creation.
+[Local checks](#local-checks) � [Original deployment](docs/deployment.md) � [Second lab](docs/cicd-lab.md) � [Security](docs/security.md) � [Costs](docs/cost-management.md)
 
 ## Architecture
+
+```mermaid
+flowchart LR
+  C[Windows client with certificate] -->|OpenVPN| G[Public VPN Gateway]
+  G --> N[Workload subnet NSG]
+  N -->|TCP 1433| F[Windows Firewall]
+  F --> S[SQL Server 2022 on private VM]
+  S -->|Outbound| NAT[NAT Gateway]
+  S -. Second lab only .-> P[Private endpoint]
+  P --> K[Key Vault]
+```
+
+| Stack | Address plan | Evidence |
+|---|---|---|
+| [Original lab](infra/) | VNet `10.50.0.0/16`, VPN `172.16.0.0/24` | [Recorded SSMS results](evidence/README.md) from 13 October 2026 |
+| [Separate Azure DevOps lab](bicep/) | VNet `10.60.0.0/16`, VPN `172.17.0.0/24` | Local contract tests only. [Hosted run and deployment pending](evidence/cicd-lab/README.md) |
+
+The original NSG adds a VPN allow rule but no explicit deny for other SQL
+sources. [Default virtual network rules](https://learn.microsoft.com/en-us/troubleshoot/azure/virtual-network/virtual-network-troubleshoot-nsg-blocking-traffic)
+can still allow internal traffic. Review effective NSG and guest firewall rules.
+The second stack explicitly denies other SQL and RDP sources, uses a managed
+identity and reads secrets through a Key Vault private endpoint.
+
+## Local checks
+
+Use PowerShell 7, Python 3 with PyYAML and the Azure CLI with Bicep.
+The following checks use no Azure subscription or deployment credentials.
+
+```powershell
+git clone https://github.com/Rohan-HC/azure-private-sql-server-p2s-vpn.git
+cd azure-private-sql-server-p2s-vpn
+az bicep install
+python -m venv .venv
+.venv/Scripts/python -m pip install PyYAML
+.venv/Scripts/python -m unittest discover -s tests -p test_pipeline_yaml.py
+foreach ($source in Get-ChildItem infra/*.bicep,bicep/main.bicep) {
+    az bicep build --file $source.FullName --stdout > $null
+    if ($LASTEXITCODE) { throw $source.Name }
+    az bicep lint --file $source.FullName
+    if ($LASTEXITCODE) { throw $source.Name }
+}
+foreach ($test in Get-ChildItem tests/Test-*.ps1) {
+    pwsh -NoProfile -File $test.FullName
+    if ($LASTEXITCODE) { throw $test.Name }
+}
+```
+
+Three Python tests check pipeline conditions and secret handling. Six PowerShell
+scripts check the network, VM, VPN, Key Vault, guest script and deployment contract.
+See [dummy parameter compilation](docs/cicd-lab.md) for the separate lab.
+Azure DevOps deployment requires a manual run on main. See the
+[operations and teardown guide](docs/cicd-lab-operations.md) before creating resources.
+
+## Original lab
 
 ![Network architecture](diagrams/architecture.svg)
 
@@ -48,9 +88,9 @@ All core Azure infrastructure was provisioned using **Bicep** rather than point-
 
 The VPN Gateway has a public endpoint for clients to establish the tunnel; **the SQL Server VM has no public IP**. The NAT Gateway facilitates outbound connectivity, not inbound SQL access.
 
-## What was validated
+## Recorded results for the original lab
 
-Tests were completed through **Azure VPN Client** and **SQL Server Management Studio** from the local laptop:
+The original author recorded the following checks through **Azure VPN Client** and **SQL Server Management Studio** from the local laptop:
 
 - [x] Network and VM Bicep deployments returned `Succeeded`.
 - [x] VPN Gateway deployment returned `Succeeded`.
@@ -67,37 +107,7 @@ Evidence: [SQL demo](evidence/sql-demo-results.png) · [Encrypted connection](ev
 
 **Security caveat:** An encrypted SQL session does **not** by itself prove that the SQL Server certificate chain was validated. SSMS was tested with the **Trust Server Certificate** option; use a trusted certificate and least-privilege identities before production use.
 
-## Project structure
-
-```text
-.
-├── infra/                         # ORIGINAL Bicep templates (copy from local project)
-│   ├── main.bicep
-│   ├── sql-vm.bicep
-│   └── vpn-gateway.bicep
-├── scripts/                       # Original scripts + provided verification helper
-|    |── verify-lab.ps1
-|    ├── configure-sql-firewall.ps1
-|    ├── diagnose-sql.ps1
-├── sql/
-│   └── 01-demo-database.sql
-├── docs/
-│   ├── architecture.md
-│   ├── deployment.md
-│   ├── security.md
-│   ├── troubleshooting.md
-│   └── cost-management.md
-├── diagrams/
-│   ├── architecture.dot
-│   └── architecture.svg
-├── evidence/
-│   ├── sql-demo-results.png
-│   └── encrypted-connection.png
-├── .gitignore.recommended
-└── README.md
-```
-
-## Quick start
+## Deploying the original lab (billable)
 
 1. Install [Azure CLI](https://learn.microsoft.com/en-us/cli/azure/install-azure-cli-windows), PowerShell and the Azure Bicep CLI (`az bicep install`).
 2. Choose a subscription and region with sufficient permissions, VM SKU availability and quotas. **Avoid copying someone else's subscription ID.**
@@ -127,3 +137,7 @@ See the [full deployment runbook](docs/deployment.md). **This is not a free depl
 - [Evidence](evidence/README.md)
 
 This is a **demonstrated development lab**, not a production HA/DR solution. It does not claim automated database backups, full CA-validated TLS, a least-privilege application account, monitoring/alerting or a tested CI/CD deployment pipeline.
+
+## Licence
+
+[MIT](LICENSE)
