@@ -28,3 +28,13 @@
 *.rdp
 __pycache__/
 *.pyc
+
+.venv/
+.idea/
+.vscode/
+*.ovpn
+*.cer
+*.crt
+*.tmp
+*.bak
+*.bicepparam.local
