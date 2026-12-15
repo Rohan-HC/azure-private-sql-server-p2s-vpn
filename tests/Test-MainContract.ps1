@@ -8,7 +8,7 @@ foreach ($path in @($mainPath, $paramsPath)) {
     if (-not (Test-Path -LiteralPath $path)) { throw "Missing deployment entry point: $path" }
 }
 
-$main = Get-Content -LiteralPath $mainPath -Raw
+$main = (Get-Content -LiteralPath $mainPath -Raw).Replace("`r`n", "`n")
 $parameters = Get-Content -LiteralPath $paramsPath -Raw
 $ignore = Get-Content -LiteralPath $ignorePath -Raw
 
