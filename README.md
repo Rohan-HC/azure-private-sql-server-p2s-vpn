@@ -4,7 +4,7 @@ How can a remote administrator reach SQL Server without giving its VM a public I
 These labs route a Windows client through a certificate-authenticated OpenVPN
 tunnel. SQL Server still authenticates the database session separately.
 
-[Local checks](#local-checks) · [Original deployment](docs/deployment.md) · [Second lab](docs/cicd-lab.md) · [Security](docs/security.md) · [Costs](docs/cost-management.md)
+[Local checks](#local-checks) Â· [Original deployment](docs/deployment.md) Â· [Second lab](docs/cicd-lab.md) Â· [Security](docs/security.md) Â· [Costs](docs/cost-management.md)
 
 ## Architecture
 
